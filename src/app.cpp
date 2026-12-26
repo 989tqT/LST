@@ -377,8 +377,16 @@ void LstApp::handle_control_click(int id) {
 }
 
 void LstApp::worker_loop() {
-    // lazy init winrt ocr inside worker thread
-    ocr_.Start("en-US");
+    // lazy init winrt ocr inside worker thread with bounded restart recovery
+    int restart_attempts = 0;
+    DWORD last_restart_tick = 0;
+    constexpr int kMaxRestarts = 3;
+    constexpr DWORD kRestartCooldownMs = 2000;
+
+    if (!ocr_.Start("en-US")) {
+        restart_attempts = 1;
+        last_restart_tick = GetTickCount();
+    }
     while (true) {
         PendingOcrJob job;
         {
@@ -391,10 +399,22 @@ void LstApp::worker_loop() {
         if (job.generation != active_gen_.load()) continue;
         analyzing_.store(true);
 
+        if (!ocr_.IsReady() && restart_attempts < kMaxRestarts) {
+            DWORD now = GetTickCount();
+            if (now - last_restart_tick >= kRestartCooldownMs) {
+                last_restart_tick = now;
+                ++restart_attempts;
+                ocr_.Start("en-US");
+            }
+        }
+
         CompletedOcrJob done;
         done.generation = job.generation;
 
         OcrResult o = ocr_.RecognizeBgra(job.roi.bgra.data(), job.roi.width, job.roi.height);
+        if (o.ok) {
+            restart_attempts = 0;
+        }
         if (job.generation != active_gen_.load()) { analyzing_.store(false); continue; }
 
         if (!o.ok) {

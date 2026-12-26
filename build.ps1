@@ -35,7 +35,7 @@ $args = @("-O2", "-std=c++17", "-DUNICODE", "-D_UNICODE", "-Wall", "-Wextra", "-
 & $gpp @args
 if ($LASTEXITCODE -ne 0) { throw "LST build failed: $LASTEXITCODE" }
 
-# verify zero non-system mingw runtime dll dependencies (fail closed)
+# verify only allowlisted windows system dlls are imported (fail closed)
 $objdump = Join-Path (Split-Path $gpp -Parent) "objdump.exe"
 if (-not (Test-Path $objdump)) {
     throw "Release/build blocked: objdump.exe is required at $objdump"
@@ -44,9 +44,24 @@ $imports = & $objdump -p $exe
 if ($LASTEXITCODE -ne 0) {
     throw "PE import inspection failed (objdump exit $LASTEXITCODE)"
 }
-$badDlls = $imports | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
-if ($badDlls) {
-    throw "Standalone check failed — dynamic MinGW DLL(s) detected: $($badDlls -join ', ')"
+$allowedExact = @(
+    "COMCTL32.dll", "CRYPT32.dll", "d2d1.dll", "d3d11.dll", "D3DCOMPILER_47.dll",
+    "dcomp.dll", "DWrite.dll", "GDI32.dll", "KERNEL32.dll", "SHELL32.dll",
+    "USER32.dll", "WINHTTP.dll", "ADVAPI32.dll", "OLE32.dll", "dwmapi.dll",
+    "dxgi.dll", "PSAPI.DLL", "msvcrt.dll"
+)
+$dllNames = $imports | ForEach-Object {
+    if ($_ -match "DLL Name:\s*(.+)$") { $Matches[1].Trim() }
+} | Sort-Object -Unique
+if (-not $dllNames -or $dllNames.Count -eq 0) {
+    throw "PE import inspection returned zero DLL entries."
+}
+$unexpected = $dllNames | Where-Object {
+    $d = $_
+    ($allowedExact -notcontains $d) -and ($d -notmatch '^api-ms-win-crt-[a-z0-9-]+-l1-1-0\.dll$')
+}
+if ($unexpected) {
+    throw "Standalone allowlist check failed — unexpected DLL import(s): $($unexpected -join ', ')"
 }
 
 # copy ocr worker alongside executable

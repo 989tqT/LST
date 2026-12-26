@@ -159,6 +159,11 @@ bool OcrEngine::read_line(std::string& out, DWORD timeout_ms) {
         if (!ReadFile(stdout_r_, tmp, std::min<DWORD>(avail, sizeof(tmp)), &rd, nullptr) || rd == 0) {
             return false;
         }
+        // bound pipe buffer against runaway child output
+        if (read_buf_.size() + rd > 2 * 1024 * 1024) {
+            read_buf_.clear();
+            return false;
+        }
         read_buf_.append(tmp, rd);
     }
 }
@@ -188,7 +193,9 @@ OcrResult OcrEngine::RecognizeBgra(const uint8_t* bgra, int width, int height) {
 
     std::string line;
     if (!read_line(line, 6000)) {
-        res.error = "ocr_timeout";
+        // mark dead so caller restarts worker with bounded backoff
+        ready_ = false;
+        res.error = "ocr_timeout_or_disconnected";
         return res;
     }
     if (line.find("\"ok\":true") == std::string::npos) {
