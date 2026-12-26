@@ -81,6 +81,7 @@ if ($Tests) {
         (Join-Path $root "tests\unit_tests.cpp") `
         (Join-Path $root "src\settings.cpp") `
         (Join-Path $root "src\translator.cpp") `
+        (Join-Path $root "src\ocr_engine.cpp") `
         -o $uExe -lcrypt32 -lwinhttp -lshell32 -lole32 -ladvapi32 @staticFlags
     if ($LASTEXITCODE -ne 0) { throw "unit tests build failed: $LASTEXITCODE" }
     Write-Host "Built: $uExe"

@@ -46,7 +46,11 @@ if ($remoteTag.Trim()) {
     throw "Release blocked: tag '$Version' already exists on origin."
 }
 
-# 5. require finalized CHANGELOG entry (reject Unreleased)
+# 5. require LICENSE file and finalized CHANGELOG entry (reject Unreleased)
+$lic = Join-Path $root "LICENSE"
+if (-not (Test-Path $lic)) {
+    throw "Release blocked: LICENSE file is required before public distribution."
+}
 $verBare = $Version.TrimStart('v')
 $changelog = Get-Content (Join-Path $root "CHANGELOG.md") -Raw -Encoding UTF8
 $escaped = [Regex]::Escape($verBare)
@@ -68,10 +72,9 @@ $items = @(
     (Join-Path $root "bin\LST.exe"),
     (Join-Path $root "bin\ocr_worker.ps1"),
     (Join-Path $root "README.md"),
-    (Join-Path $root "CHANGELOG.md")
+    (Join-Path $root "CHANGELOG.md"),
+    $lic
 )
-$lic = Join-Path $root "LICENSE"
-if (Test-Path $lic) { $items += $lic }
 Compress-Archive -Path $items -DestinationPath $zip
 $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower()
 

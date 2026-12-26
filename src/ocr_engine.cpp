@@ -35,9 +35,9 @@ static std::wstring get_worker_script_path() {
 OcrEngine::OcrEngine() = default;
 OcrEngine::~OcrEngine() { Stop(); }
 
-void OcrEngine::Stop() {
-    std::lock_guard<std::mutex> lk(mu_);
+void OcrEngine::stop_locked() {
     ready_ = false;
+    active_lang_.clear();
     if (stdin_w_) {
         const char* q = "QUIT\n";
         DWORD wr = 0;
@@ -48,6 +48,7 @@ void OcrEngine::Stop() {
     if (proc_) {
         if (WaitForSingleObject(proc_, 800) != WAIT_OBJECT_0) {
             TerminateProcess(proc_, 0);
+            WaitForSingleObject(proc_, 500);
         }
         CloseHandle(proc_);
         proc_ = nullptr;
@@ -59,11 +60,18 @@ void OcrEngine::Stop() {
     read_buf_.clear();
 }
 
-bool OcrEngine::Start(const std::string& lang_tag) {
-    Stop();
+void OcrEngine::Stop() {
     std::lock_guard<std::mutex> lk(mu_);
+    stop_locked();
+}
 
-    std::wstring script = get_worker_script_path();
+bool OcrEngine::Start(const std::string& lang_tag,
+                      const std::wstring& script_override,
+                      DWORD init_timeout_ms) {
+    std::lock_guard<std::mutex> lk(mu_);
+    stop_locked();
+
+    std::wstring script = script_override.empty() ? get_worker_script_path() : script_override;
     if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) {
         return false;
     }
@@ -108,10 +116,18 @@ bool OcrEngine::Start(const std::string& lang_tag) {
     stdout_r_ = out_r;
 
     std::string line;
-    // wait up to 8s for powershell + winrt cold init
+    // wait up to init_timeout_ms for powershell + winrt ready handshake
     DWORD start = GetTickCount();
-    while (GetTickCount() - start < 8000) {
-        if (!read_line(line, 1000)) continue;
+    while (GetTickCount() - start < init_timeout_ms) {
+        DWORD remaining = init_timeout_ms - (GetTickCount() - start);
+        DWORD slice = std::min<DWORD>(remaining, 500);
+        if (!read_line(line, slice)) {
+            // fail fast if child exited before ready or pipe broke
+            if (WaitForSingleObject(proc_, 0) == WAIT_OBJECT_0) break;
+            DWORD avail = 0;
+            if (!PeekNamedPipe(stdout_r_, nullptr, 0, nullptr, &avail, nullptr)) break;
+            continue;
+        }
         if (line.find("\"ready\":true") != std::string::npos) {
             ready_ = true;
             size_t lp = line.find("\"lang\":\"");
@@ -123,6 +139,7 @@ bool OcrEngine::Start(const std::string& lang_tag) {
         }
         if (line.find("\"ok\":false") != std::string::npos) break;
     }
+    stop_locked();
     return false;
 }
 
@@ -186,15 +203,14 @@ OcrResult OcrEngine::RecognizeBgra(const uint8_t* bgra, int width, int height) {
     std::string b64 = base64_encode(bgra, byte_len);
     std::string frame = std::to_string(width) + " " + std::to_string(height) + " " + b64 + "\n";
     if (!write_all(frame.data(), frame.size())) {
-        ready_ = false;
+        stop_locked();
         res.error = "ocr_pipe_write_fail";
         return res;
     }
 
     std::string line;
     if (!read_line(line, 6000)) {
-        // mark dead so caller restarts worker with bounded backoff
-        ready_ = false;
+        stop_locked();
         res.error = "ocr_timeout_or_disconnected";
         return res;
     }

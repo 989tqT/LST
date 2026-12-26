@@ -52,7 +52,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           & $gpp -O2 -std=c++17 -DUNICODE -D_UNICODE -Wall -Wextra -Wno-unused-parameter -Isrc `
-            tests\unit_tests.cpp src\settings.cpp src\translator.cpp `
+            tests\unit_tests.cpp src\settings.cpp src\translator.cpp src\ocr_engine.cpp `
             -o bin\unit_tests.exe -lcrypt32 -lwinhttp -lshell32 -lole32 -ladvapi32 @static
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
