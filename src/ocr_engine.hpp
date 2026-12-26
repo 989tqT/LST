@@ -23,8 +23,13 @@ public:
     OcrResult RecognizeBgra(const uint8_t* bgra, int width, int height);
 
 private:
+    enum class ReadLineStatus {
+        Ok,
+        TimeoutOrDisconnect,
+        LimitExceeded
+    };
     void stop_locked();
-    bool read_line(std::string& out, DWORD timeout_ms);
+    ReadLineStatus read_line(std::string& out, DWORD timeout_ms);
     bool write_all(const char* data, size_t len);
 
     std::mutex mu_;

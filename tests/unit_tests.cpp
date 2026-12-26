@@ -19,7 +19,12 @@ static std::wstring write_temp_ps1(const char* name, const char* body) {
 static void test_ocr_lifecycle() {
     lst::OcrEngine eng;
 
-    // 1. child exits before READY -> fail fast, clean handles
+    // 0. reject malformed lang tag before spawning child process
+    bool ok0 = eng.Start("en-US; whoami", L"", 1000);
+    assert(!ok0 && !eng.IsReady() && !eng.HasActiveProcess());
+    printf("OCR_TEST_BAD_LANG_TAG=PASS\n");
+
+    // 1. child exits before READY -> fail fast (<3000ms vs 4000ms timeout), clean handles
     std::wstring exit_ps = write_temp_ps1("lst_test_exit.ps1", "exit 1\n");
     auto t0 = std::chrono::steady_clock::now();
     bool ok1 = eng.Start("en-US", exit_ps, 4000);
@@ -28,7 +33,8 @@ static void test_ocr_lifecycle() {
     assert(!ok1);
     assert(!eng.IsReady());
     assert(!eng.HasActiveProcess());
-    printf("OCR_TEST_EARLY_EXIT=PASS (%lldms)\n", (long long)dt1);
+    assert(dt1 < 3000);
+    printf("OCR_TEST_EARLY_EXIT=PASS (%lldms < 3000ms)\n", (long long)dt1);
 
     // 2. child hangs during init -> timeout, terminate, clean handles
     std::wstring hang_ps = write_temp_ps1("lst_test_hang.ps1", "Start-Sleep -Seconds 15\n");
@@ -42,14 +48,13 @@ static void test_ocr_lifecycle() {
     assert(dt2 < 5000);
     printf("OCR_TEST_INIT_HANG=PASS (%lldms)\n", (long long)dt2);
 
-    // 3. child emits >2MB without newline -> buffer cap rejects, invalidates, cleans handles
+    // 3. child emits output indefinitely without newline -> exact buffer-limit error + cleanup
     std::wstring flood_ps = write_temp_ps1("lst_test_flood.ps1",
         "[Console]::Out.WriteLine('{\"ready\":true,\"lang\":\"en-US\"}')\n"
         "[Console]::Out.Flush()\n"
         "$null = [Console]::In.ReadLine()\n"
         "$chunk = 'A' * 65536\n"
-        "for ($i = 0; $i -lt 45; $i++) { [Console]::Out.Write($chunk) }\n"
-        "[Console]::Out.Flush()\n"
+        "while ($true) { [Console]::Out.Write($chunk); [Console]::Out.Flush() }\n"
     );
     bool ok3 = eng.Start("en-US", flood_ps, 4000);
     assert(ok3 && eng.IsReady());
@@ -57,9 +62,10 @@ static void test_ocr_lifecycle() {
     lst::OcrResult r3 = eng.RecognizeBgra(dummy, 2, 2);
     DeleteFileW(flood_ps.c_str());
     assert(!r3.ok);
+    assert(r3.error == "ocr_output_limit_exceeded");
     assert(!eng.IsReady());
     assert(!eng.HasActiveProcess());
-    printf("OCR_TEST_FLOOD_CAP=PASS (err=%s)\n", r3.error.c_str());
+    printf("OCR_TEST_FLOOD_CAP=PASS ERROR=%s WORKER_ACTIVE=false\n", r3.error.c_str());
 }
 
 int main() {

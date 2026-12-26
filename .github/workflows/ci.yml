@@ -100,3 +100,5 @@ jobs:
             bin/ocr_worker.ps1
             README.md
             CHANGELOG.md
+            LICENSE
+            THIRD_PARTY_NOTICES.md

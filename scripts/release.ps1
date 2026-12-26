@@ -46,10 +46,14 @@ if ($remoteTag.Trim()) {
     throw "Release blocked: tag '$Version' already exists on origin."
 }
 
-# 5. require LICENSE file and finalized CHANGELOG entry (reject Unreleased)
+# 5. require LICENSE, THIRD_PARTY_NOTICES.md, and finalized CHANGELOG entry
 $lic = Join-Path $root "LICENSE"
 if (-not (Test-Path $lic)) {
     throw "Release blocked: LICENSE file is required before public distribution."
+}
+$notices = Join-Path $root "THIRD_PARTY_NOTICES.md"
+if (-not (Test-Path $notices)) {
+    throw "Release blocked: THIRD_PARTY_NOTICES.md is required for statically linked MinGW runtimes."
 }
 $verBare = $Version.TrimStart('v')
 $changelog = Get-Content (Join-Path $root "CHANGELOG.md") -Raw -Encoding UTF8
@@ -73,7 +77,8 @@ $items = @(
     (Join-Path $root "bin\ocr_worker.ps1"),
     (Join-Path $root "README.md"),
     (Join-Path $root "CHANGELOG.md"),
-    $lic
+    $lic,
+    $notices
 )
 Compress-Archive -Path $items -DestinationPath $zip
 $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLower()
