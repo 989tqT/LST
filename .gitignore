@@ -1,0 +1,23 @@
+# build outputs
+bin/
+dist/
+*.exe
+*.o
+*.obj
+*.a
+*.dll
+*.pdb
+
+# local user config / secrets
+config.ini
+*.local.ini
+.env
+.env.*
+
+# temp / logs / editor
+*.log
+*.tmp
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

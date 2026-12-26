@@ -1,0 +1,58 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  windows-mingw:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate MinGW g++
+        shell: pwsh
+        run: |
+          $gpp = (Get-Command g++ -ErrorAction SilentlyContinue).Source
+          if (-not $gpp) {
+            $fallback = "C:\msys64\mingw64\bin\g++.exe"
+            if (Test-Path $fallback) {
+              "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+              $gpp = $fallback
+            } else {
+              throw "g++ not found on runner"
+            }
+          }
+          & $gpp --version | Select-Object -First 1
+
+      - name: Build LST and test target
+        shell: pwsh
+        run: |
+          $gpp = (Get-Command g++).Source
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          $src = @(
+            "src\settings.cpp", "src\translator.cpp", "src\ocr_engine.cpp",
+            "src\capture.cpp", "src\renderer.cpp", "src\app.cpp", "src\main.cpp"
+          )
+          $libs = @(
+            "-ld3d11", "-ldxgi", "-ldcomp", "-ld3dcompiler",
+            "-ld2d1", "-ldwrite", "-ldwmapi",
+            "-lwinhttp", "-lcrypt32", "-lshell32", "-lole32", "-lcomctl32",
+            "-lpsapi", "-lgdi32", "-luser32", "-ladvapi32"
+          )
+          & $gpp -O2 -std=c++17 -DUNICODE -D_UNICODE -Wall -Wextra -Wno-unused-parameter -mwindows -Isrc @src -o bin\LST.exe @libs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Force src\ocr_worker.ps1 bin\ocr_worker.ps1
+          & $gpp -O2 -std=c++17 tests\clickthrough_target.cpp -o bin\clickthrough_target.exe -luser32 -lgdi32
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload built artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LST-win64-mingw
+          path: |
+            bin/LST.exe
+            bin/ocr_worker.ps1
