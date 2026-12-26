@@ -35,13 +35,18 @@ $args = @("-O2", "-std=c++17", "-DUNICODE", "-D_UNICODE", "-Wall", "-Wextra", "-
 & $gpp @args
 if ($LASTEXITCODE -ne 0) { throw "LST build failed: $LASTEXITCODE" }
 
-# verify zero non-system mingw runtime dll dependencies
+# verify zero non-system mingw runtime dll dependencies (fail closed)
 $objdump = Join-Path (Split-Path $gpp -Parent) "objdump.exe"
-if (Test-Path $objdump) {
-    $badDlls = & $objdump -p $exe | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
-    if ($badDlls) {
-        throw "Standalone check failed — dynamic MinGW DLL(s) detected: $($badDlls -join ', ')"
-    }
+if (-not (Test-Path $objdump)) {
+    throw "Release/build blocked: objdump.exe is required at $objdump"
+}
+$imports = & $objdump -p $exe
+if ($LASTEXITCODE -ne 0) {
+    throw "PE import inspection failed (objdump exit $LASTEXITCODE)"
+}
+$badDlls = $imports | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
+if ($badDlls) {
+    throw "Standalone check failed — dynamic MinGW DLL(s) detected: $($badDlls -join ', ')"
 }
 
 # copy ocr worker alongside executable

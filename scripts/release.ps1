@@ -7,31 +7,42 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $root
 
+function Invoke-GitChecked {
+    param([Parameter(Mandatory = $true)][string[]]$GitArgs)
+    $out = & git @GitArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Release blocked: git $($GitArgs -join ' ') failed (exit $LASTEXITCODE)"
+    }
+    return $out
+}
+
 # 1. branch must be main
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
+$branch = ((Invoke-GitChecked @("rev-parse", "--abbrev-ref", "HEAD")) | Out-String).Trim()
 if ($branch -ne "main") {
     throw "Release blocked: current branch is '$branch' (expected 'main')."
 }
 
 # 2. working tree must be clean (fail closed)
-$status = git status --porcelain
-if ($status) {
+$status = (Invoke-GitChecked @("status", "--porcelain")) | Out-String
+if ($status.Trim()) {
     throw "Release blocked: working tree is not clean.`n$status"
 }
 
 # 3. fetch and verify HEAD matches origin/main
-git fetch origin main --tags --quiet
-$headSha = (git rev-parse HEAD).Trim()
-$remoteSha = (git rev-parse origin/main).Trim()
+Invoke-GitChecked @("fetch", "origin", "main", "--tags", "--quiet") | Out-Null
+$headSha = ((Invoke-GitChecked @("rev-parse", "HEAD")) | Out-String).Trim()
+$remoteSha = ((Invoke-GitChecked @("rev-parse", "origin/main")) | Out-String).Trim()
 if ($headSha -ne $remoteSha) {
     throw "Release blocked: local HEAD ($headSha) != origin/main ($remoteSha)."
 }
 
 # 4. ensure tag does not already exist locally or on origin
-if (git tag -l $Version) {
+$localTag = (Invoke-GitChecked @("tag", "-l", $Version)) | Out-String
+if ($localTag.Trim()) {
     throw "Release blocked: tag '$Version' already exists locally."
 }
-if (git ls-remote --tags origin "refs/tags/$Version") {
+$remoteTag = (Invoke-GitChecked @("ls-remote", "--tags", "origin", "refs/tags/$Version")) | Out-String
+if ($remoteTag.Trim()) {
     throw "Release blocked: tag '$Version' already exists on origin."
 }
 

@@ -60,11 +60,15 @@ jobs:
         shell: pwsh
         run: |
           $objdump = (Get-Command objdump.exe).Source
-          $bad = & $objdump -p bin\LST.exe | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
+          $imports = & $objdump -p bin\LST.exe
+          if ($LASTEXITCODE -ne 0) {
+            throw "PE import inspection failed (objdump exit $LASTEXITCODE)"
+          }
+          $bad = $imports | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
           if ($bad) {
             throw "Dynamic MinGW DLL(s) detected: $($bad -join ', ')"
           }
-          & $objdump -p bin\LST.exe | Select-String "DLL Name"
+          $imports | Select-String "DLL Name"
 
       - name: Run headless unit tests
         shell: pwsh
