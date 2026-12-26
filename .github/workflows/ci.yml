@@ -1,4 +1,4 @@
-name: build
+name: build-and-unit-ci
 
 on:
   push:
@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Locate MinGW g++
+      - name: Locate MinGW g++ and objdump
         shell: pwsh
         run: |
           $gpp = (Get-Command g++ -ErrorAction SilentlyContinue).Source
@@ -28,10 +28,11 @@ jobs:
           }
           & $gpp --version | Select-Object -First 1
 
-      - name: Build LST and test target
+      - name: Build standalone LST, clickthrough target, and unit tests
         shell: pwsh
         run: |
           $gpp = (Get-Command g++).Source
+          $static = @("-static", "-static-libgcc", "-static-libstdc++")
           New-Item -ItemType Directory -Force -Path bin | Out-Null
           $src = @(
             "src\settings.cpp", "src\translator.cpp", "src\ocr_engine.cpp",
@@ -43,16 +44,40 @@ jobs:
             "-lwinhttp", "-lcrypt32", "-lshell32", "-lole32", "-lcomctl32",
             "-lpsapi", "-lgdi32", "-luser32", "-ladvapi32"
           )
-          & $gpp -O2 -std=c++17 -DUNICODE -D_UNICODE -Wall -Wextra -Wno-unused-parameter -mwindows -Isrc @src -o bin\LST.exe @libs
+          & $gpp -O2 -std=c++17 -DUNICODE -D_UNICODE -Wall -Wextra -Wno-unused-parameter -mwindows -Isrc @src -o bin\LST.exe @libs @static
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Force src\ocr_worker.ps1 bin\ocr_worker.ps1
+
           & $gpp -O2 -std=c++17 tests\clickthrough_target.cpp -o bin\clickthrough_target.exe -luser32 -lgdi32
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $gpp -O2 -std=c++17 -DUNICODE -D_UNICODE -Wall -Wextra -Wno-unused-parameter -Isrc `
+            tests\unit_tests.cpp src\settings.cpp src\translator.cpp `
+            -o bin\unit_tests.exe -lcrypt32 -lwinhttp -lshell32 -lole32 -ladvapi32 @static
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify standalone PE imports (no MinGW runtime DLLs)
+        shell: pwsh
+        run: |
+          $objdump = (Get-Command objdump.exe).Source
+          $bad = & $objdump -p bin\LST.exe | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
+          if ($bad) {
+            throw "Dynamic MinGW DLL(s) detected: $($bad -join ', ')"
+          }
+          & $objdump -p bin\LST.exe | Select-String "DLL Name"
+
+      - name: Run headless unit tests
+        shell: pwsh
+        run: .\bin\unit_tests.exe
+
+      # note: tests\verify_runtime.ps1 requires interactive desktop session + gpu (run locally)
 
       - name: Upload built artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LST-win64-mingw
+          name: LST-win64-standalone
           path: |
             bin/LST.exe
             bin/ocr_worker.ps1
+            README.md
+            CHANGELOG.md

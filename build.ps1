@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$Tests,
     [switch]$Clean
 )
@@ -28,11 +28,21 @@ $libs = @(
     "-lpsapi", "-lgdi32", "-luser32", "-ladvapi32"
 )
 
+$staticFlags = @("-static", "-static-libgcc", "-static-libstdc++")
 $exe = Join-Path $bin "LST.exe"
 Write-Host "Building LST.exe..."
-$args = @("-O2", "-std=c++17", "-DUNICODE", "-D_UNICODE", "-Wall", "-Wextra", "-Wno-unused-parameter", "-mwindows", "-I$root\src") + $sources + @("-o", $exe) + $libs
+$args = @("-O2", "-std=c++17", "-DUNICODE", "-D_UNICODE", "-Wall", "-Wextra", "-Wno-unused-parameter", "-mwindows", "-I$root\src") + $sources + @("-o", $exe) + $libs + $staticFlags
 & $gpp @args
 if ($LASTEXITCODE -ne 0) { throw "LST build failed: $LASTEXITCODE" }
+
+# verify zero non-system mingw runtime dll dependencies
+$objdump = Join-Path (Split-Path $gpp -Parent) "objdump.exe"
+if (Test-Path $objdump) {
+    $badDlls = & $objdump -p $exe | Select-String -Pattern "DLL Name:\s*(libgcc|libstdc\+\+|libwinpthread)"
+    if ($badDlls) {
+        throw "Standalone check failed — dynamic MinGW DLL(s) detected: $($badDlls -join ', ')"
+    }
+}
 
 # copy ocr worker alongside executable
 Copy-Item -Force (Join-Path $root "src\ocr_worker.ps1") (Join-Path $bin "ocr_worker.ps1")
@@ -44,4 +54,14 @@ if ($Tests) {
     & $gpp -O2 -std=c++17 (Join-Path $root "tests\clickthrough_target.cpp") -o $tExe -luser32 -lgdi32
     if ($LASTEXITCODE -ne 0) { throw "test target build failed: $LASTEXITCODE" }
     Write-Host "Built: $tExe"
+
+    $uExe = Join-Path $bin "unit_tests.exe"
+    Write-Host "Building unit_tests.exe..."
+    & $gpp -O2 -std=c++17 -DUNICODE -D_UNICODE -Wall -Wextra -Wno-unused-parameter -I"$root\src" `
+        (Join-Path $root "tests\unit_tests.cpp") `
+        (Join-Path $root "src\settings.cpp") `
+        (Join-Path $root "src\translator.cpp") `
+        -o $uExe -lcrypt32 -lwinhttp -lshell32 -lole32 -ladvapi32 @staticFlags
+    if ($LASTEXITCODE -ne 0) { throw "unit tests build failed: $LASTEXITCODE" }
+    Write-Host "Built: $uExe"
 }

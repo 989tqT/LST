@@ -176,6 +176,9 @@ void LstApp::update_fullscreen_esc_hotkey() {
     if (!hwnd_) return;
     if (mode_ == LensMode::Fullscreen && !esc_hk_active_) {
         esc_hk_active_ = RegisterHotKey(hwnd_, HK_ESC_FULL, MOD_NOREPEAT, VK_ESCAPE) == TRUE;
+        if (!esc_hk_active_) {
+            status_text_ = L"Fullscreen view · Esc hotkey unavailable — use Exit Fullscreen pill or Alt+F";
+        }
     } else if (mode_ != LensMode::Fullscreen && esc_hk_active_) {
         UnregisterHotKey(hwnd_, HK_ESC_FULL);
         esc_hk_active_ = false;
